@@ -14,6 +14,9 @@ export class FakeGateway implements PaymentGateway {
   failCreateLink = false;
   rejectConfirm = false;
 
+  /** Without a key, `signature === 'valid'` is accepted; with one, the signature must equal it. */
+  constructor(private readonly checksumKey?: string) {}
+
   async createLink(i: CreateLinkInput) {
     this.createLinkCalls.push(i);
     if (this.failCreateLink) throw new Error("fake createLink failure");
@@ -25,7 +28,7 @@ export class FakeGateway implements PaymentGateway {
 
   async verifyWebhook(body: unknown) {
     const b = body as { signature?: unknown; data?: { orderCode?: unknown; amount?: unknown; code?: unknown } };
-    if (!b || b.signature !== "valid" || !b.data) throw new WebhookSignatureError();
+    if (!b || b.signature !== (this.checksumKey ?? "valid") || !b.data) throw new WebhookSignatureError();
     return {
       orderCode: Number(b.data.orderCode),
       amount: Number(b.data.amount),

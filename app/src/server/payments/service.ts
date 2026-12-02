@@ -15,7 +15,8 @@ import {
   type CreateHoldInput,
 } from "@/server/bookings";
 import { notifyOwner } from "@/server/notify";
-import { gatewayForTenant } from "./gateway";
+import { WebhookSignatureError } from "./errors";
+import { gatewayForTenant, type PaymentGateway } from "./gateway";
 
 export { setGatewayFactoryForTests } from "./gateway";
 
@@ -25,6 +26,10 @@ function pgCode(err: unknown): string | undefined {
   const e = err as { code?: string; cause?: { code?: string } };
   return e?.code ?? e?.cause?.code;
 }
+
+// Candidate gateways awaiting payOS' test webhook during savePaymentConfig.
+// In-process map: assumes a single-process deploy.
+const pendingGateways = new Map<string, PaymentGateway>();
 
 export async function savePaymentConfig(
   tenantId: string,
@@ -43,10 +48,14 @@ export async function savePaymentConfig(
   });
   if (!gw) throw new Error("Khóa payOS không hợp lệ");
   // Validate with payOS first so a bad key is never stored.
+  // payOS posts a signed test webhook while confirming; it is signed with the NEW key.
+  pendingGateways.set(tenantId, gw);
   try {
     await gw.confirmWebhookUrl(`${env.APP_URL}/api/payos/webhook/${tenantId}`);
   } catch {
     throw new Error("Khóa payOS không hợp lệ");
+  } finally {
+    pendingGateways.delete(tenantId);
   }
   const values = {
     payosClientIdEnc: encryptSecret(input.clientId),
@@ -132,9 +141,20 @@ export async function handlePayosWebhook(
   tenantId: string,
   body: unknown,
 ): Promise<"ok" | "ignored"> {
-  const gw = await gatewayForTenant(tenantId);
-  if (!gw) return "ignored";
-  const data = await gw.verifyWebhook(body); // throws on bad signature
+  const stored = await gatewayForTenant(tenantId);
+  const pending = pendingGateways.get(tenantId);
+  if (!stored && !pending) return "ignored";
+  let data: Awaited<ReturnType<PaymentGateway["verifyWebhook"]>> | undefined;
+  for (const gw of [stored, pending]) {
+    if (!gw) continue;
+    try {
+      data = await gw.verifyWebhook(body);
+      break;
+    } catch {
+      // try the next candidate
+    }
+  }
+  if (!data) throw new WebhookSignatureError();
   if (data.code !== "00") return "ignored";
 
   const result = await db.transaction(async (tx): Promise<{ handled: boolean; outcome: Outcome }> => {

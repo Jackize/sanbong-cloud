@@ -125,6 +125,8 @@ describe("startOnlineBooking", () => {
     await expect(start(ctx)).rejects.toThrow(InvalidBookingError);
     const [b] = await db.select().from(bookings);
     expect(b.status).toBe("EXPIRED");
+    const [p] = await db.select().from(payments);
+    expect(p.status).toBe("CANCELLED");
   });
 });
 
@@ -281,5 +283,37 @@ describe("payment config", () => {
     await expect(savePaymentConfig(t.id, config)).rejects.toThrow("Khóa payOS không hợp lệ");
     expect(await db.select().from(tenantPaymentConfigs)).toHaveLength(0);
     expect((await getPaymentConfigSummary(t.id)).configured).toBe(false);
+  });
+
+  it("changing keys: the test webhook signed with the NEW key is accepted during save", async () => {
+    const t = await makeTenant();
+    await db.insert(tenantPaymentConfigs).values({
+      tenantId: t.id,
+      payosClientIdEnc: encryptSecret("c"),
+      payosApiKeyEnc: encryptSecret("a"),
+      payosChecksumKeyEnc: encryptSecret("A"),
+    });
+    let current = new FakeGateway("A");
+    class Candidate extends FakeGateway {
+      result: string | undefined;
+      async confirmWebhookUrl() {
+        this.result = await handlePayosWebhook(t.id, {
+          signature: "B",
+          data: { orderCode: 1, amount: 1, code: "00" },
+        });
+      }
+    }
+    const candidate = new Candidate("B");
+    setGatewayFactoryForTests(async (_id, creds) => (creds ? candidate : current));
+    await savePaymentConfig(t.id, { ...config, checksumKey: "B" });
+    expect(candidate.result).toBe("ignored");
+    const [row] = await db.select().from(tenantPaymentConfigs);
+    expect(decryptSecret(row.payosChecksumKeyEnc)).toBe("B");
+
+    // After saving, only the new key verifies.
+    current = candidate;
+    await expect(
+      handlePayosWebhook(t.id, { signature: "A", data: { orderCode: 1, amount: 1, code: "00" } }),
+    ).rejects.toThrow();
   });
 });
