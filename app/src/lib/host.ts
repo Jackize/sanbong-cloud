@@ -1,10 +1,11 @@
+import { isValidSlug } from "@/lib/slug";
+
 export type HostKind =
   | { kind: "root" }
   | { kind: "app" }
   | { kind: "tenant"; slug: string }
   | { kind: "unknown" };
 
-const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** Classifies a Host header against the root domain (which may include a port, e.g. `localhost:3000`). */
 export function parseHost(host: string, rootDomain: string): HostKind {
@@ -17,8 +18,7 @@ export function parseHost(host: string, rootDomain: string): HostKind {
   const suffix = `.${root}`;
   if (!hostN.endsWith(suffix)) return { kind: "unknown" };
   const label = hostN.slice(0, -suffix.length);
-  if (!LABEL.test(label)) return { kind: "unknown" };
   if (label === "app") return { kind: "app" };
-  if (label === "www") return { kind: "unknown" };
+  if (!isValidSlug(label)) return { kind: "unknown" };
   return { kind: "tenant", slug: label };
 }

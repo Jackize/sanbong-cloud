@@ -5,6 +5,7 @@ import { account, user } from "@/server/db/schema";
 import { auth } from "@/server/auth";
 import {
   createStaffUser,
+  createSuperadmin,
   createTenantWithOwner,
   getTenantBySlug,
   isValidSlug,
@@ -75,6 +76,19 @@ describe("createTenantWithOwner", () => {
   });
 });
 
+describe("password validation", () => {
+  it("rejects short and overlong passwords", async () => {
+    await expect(createTenantWithOwner({ ...input, ownerPassword: "12345" })).rejects.toThrow();
+    await expect(createTenantWithOwner({ ...input, ownerPassword: "x".repeat(129) })).rejects.toThrow();
+    expect(await getTenantBySlug("sanabc")).toBeNull();
+    const { tenantId } = await createTenantWithOwner(input);
+    await expect(
+      createStaffUser(tenantId, { email: "nv@abc.vn", name: "NV", password: "12345" }),
+    ).rejects.toThrow();
+    await expect(createSuperadmin("sa@x.vn", "12345")).rejects.toThrow();
+  });
+});
+
 describe("createStaffUser", () => {
   it("creates a staff who can sign in", async () => {
     const { tenantId } = await createTenantWithOwner(input);
@@ -141,6 +155,13 @@ describe("assertRole", () => {
     await expect(assertRole({ ...owner, tenantId: t.id }, ["owner"])).rejects.toMatchObject({
       code: "SUSPENDED",
     });
+  });
+  it("denies unknown roles and inconsistent role/tenant combos", async () => {
+    const tid = (await makeTenant()).id;
+    await expect(assertRole({ userId: "u", tenantId: tid, role: "god" as never })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(assertRole({ userId: "u", tenantId: null, role: "owner" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(assertRole({ userId: "u", tenantId: null, role: "staff" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(assertRole({ userId: "u", tenantId: tid, role: "superadmin" })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
   it("lets superadmin (no tenant) through", async () => {
     const sa = { userId: "s", tenantId: null, role: "superadmin" as const };

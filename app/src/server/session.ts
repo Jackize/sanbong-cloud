@@ -5,7 +5,8 @@ import { auth } from "@/server/auth";
 import { db } from "@/server/db/client";
 import { tenants } from "@/server/db/schema";
 
-export type Role = "owner" | "staff" | "superadmin";
+const ROLES = ["owner", "staff", "superadmin"] as const;
+export type Role = (typeof ROLES)[number];
 export type SessionUser = { userId: string; tenantId: string | null; role: Role };
 
 export class AuthError extends Error {
@@ -19,6 +20,12 @@ export class AuthError extends Error {
 
 /** Pure of Next request context: enforces role + tenant status for an already-resolved user. */
 export async function assertRole(u: SessionUser, roles?: Role[]): Promise<SessionUser> {
+  // Deny by default: unknown roles and inconsistent role/tenant combinations are rejected.
+  const known = (ROLES as readonly string[]).includes(u.role);
+  if (!known) throw new AuthError("FORBIDDEN", "Vai trò không hợp lệ");
+  if (u.role === "superadmin" ? u.tenantId !== null : !u.tenantId) {
+    throw new AuthError("FORBIDDEN", "Tài khoản không hợp lệ");
+  }
   if (u.tenantId) {
     const [t] = await db.select({ status: tenants.status }).from(tenants).where(eq(tenants.id, u.tenantId));
     if (!t) throw new AuthError("FORBIDDEN", "Tenant không tồn tại");

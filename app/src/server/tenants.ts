@@ -2,13 +2,17 @@ import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { account, bookings, tenants, user, type Tenant } from "@/server/db/schema";
 import { auth } from "@/server/auth";
+import { RESERVED_SLUGS, isValidSlug } from "@/lib/slug";
 
-export const RESERVED_SLUGS = ["app", "www", "api", "admin", "mail", "static"] as const;
+export { RESERVED_SLUGS, isValidSlug };
 
-const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])$/;
+function checkPassword(p: string): void {
+  if (p.length < 8 || p.length > 128) throw new Error("Mật khẩu phải từ 8 đến 128 ký tự");
+}
 
-export function isValidSlug(s: string): boolean {
-  return SLUG_RE.test(s) && !(RESERVED_SLUGS as readonly string[]).includes(s);
+async function hashPassword(p: string): Promise<string> {
+  checkPassword(p);
+  return (await auth.$context).password.hash(p);
 }
 
 type Role = "owner" | "staff" | "superadmin";
@@ -17,10 +21,9 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /** Inserts user + credential account using better-auth's own password hasher. */
 export async function insertCredentialUser(
   tx: Tx,
-  v: { email: string; name: string; password: string; role: Role; tenantId: string | null },
+  v: { email: string; name: string; hash: string; role: Role; tenantId: string | null },
 ): Promise<string> {
   const ctx = await auth.$context;
-  const hash = await ctx.password.hash(v.password);
   const id = ctx.generateId({ model: "user" }) || crypto.randomUUID();
   await tx.insert(user).values({
     id,
@@ -35,7 +38,7 @@ export async function insertCredentialUser(
     accountId: id,
     providerId: "credential",
     userId: id,
-    password: hash,
+    password: v.hash,
   });
   return id;
 }
@@ -49,6 +52,7 @@ export async function createTenantWithOwner(input: {
   ownerPassword: string;
 }): Promise<{ tenantId: string; userId: string }> {
   if (!isValidSlug(input.slug)) throw new Error("Tên miền con không hợp lệ");
+  const hash = await hashPassword(input.ownerPassword);
   return db.transaction(async (tx) => {
     const [t] = await tx
       .insert(tenants)
@@ -57,7 +61,7 @@ export async function createTenantWithOwner(input: {
     const userId = await insertCredentialUser(tx, {
       email: input.ownerEmail,
       name: input.ownerName,
-      password: input.ownerPassword,
+      hash,
       role: "owner",
       tenantId: t.id,
     });
@@ -69,12 +73,16 @@ export async function createStaffUser(
   tenantId: string,
   input: { email: string; name: string; password: string },
 ): Promise<string> {
-  return db.transaction((tx) => insertCredentialUser(tx, { ...input, role: "staff", tenantId }));
+  const hash = await hashPassword(input.password);
+  return db.transaction((tx) =>
+    insertCredentialUser(tx, { email: input.email, name: input.name, hash, role: "staff", tenantId }),
+  );
 }
 
 export async function createSuperadmin(email: string, password: string): Promise<string> {
+  const hash = await hashPassword(password);
   return db.transaction((tx) =>
-    insertCredentialUser(tx, { email, name: "Superadmin", password, role: "superadmin", tenantId: null }),
+    insertCredentialUser(tx, { email, name: "Superadmin", hash, role: "superadmin", tenantId: null }),
   );
 }
 
