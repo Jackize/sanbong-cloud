@@ -286,15 +286,20 @@ export async function updateBooking(
       const start = patch.start ?? cur.period.start;
       const durationMin =
         patch.durationMin ?? Math.round((cur.period.end.getTime() - cur.period.start.getTime()) / 60_000);
-      const { venue } = await loadCourt(tx, tenantId, courtId);
-      const end = checkSlot(venue, start, durationMin);
+      const slotChanged =
+        patch.courtId !== undefined || patch.start !== undefined || patch.durationMin !== undefined;
+      let end = cur.period.end;
+      if (slotChanged) {
+        const { venue } = await loadCourt(tx, tenantId, courtId);
+        end = checkSlot(venue, start, durationMin);
+      }
 
       const contact = cleanContact(
         cur.source,
         patch.customerName ?? cur.customerName,
         patch.customerPhone ?? cur.customerPhone,
       );
-      await releaseExpiredHolds(tx, courtId, start, end, new Date(), cur.id);
+      if (slotChanged) await releaseExpiredHolds(tx, courtId, start, end, new Date(), cur.id);
 
       const [row] = await tx
         .update(bookings)
@@ -368,8 +373,15 @@ export async function listBookingsForDay(
   venueId: string,
   date: OpDate,
 ): Promise<BookingWithCourt[]> {
-  const dayStart = new Date(`${date}T00:00:00+07:00`);
-  const dayEnd = new Date(dayStart.getTime() + 24 * 3600_000);
+  const [venue] = await db
+    .select()
+    .from(venues)
+    .where(and(eq(venues.id, venueId), eq(venues.tenantId, tenantId)));
+  if (!venue) return [];
+  // OpDate is the operating day: use its operating window, else the calendar day if closed.
+  const win = operatingWindow(venue.openingHours, date);
+  const dayStart = win?.start ?? new Date(`${date}T00:00:00+07:00`);
+  const dayEnd = win?.end ?? new Date(dayStart.getTime() + 24 * 3600_000);
   const rows = await db
     .select({ booking: bookings, court: courts })
     .from(bookings)

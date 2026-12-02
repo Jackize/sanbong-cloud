@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/server/db/client";
-import { bookings, priceRules } from "@/server/db/schema";
+import { bookings, priceRules, venues } from "@/server/db/schema";
 import {
   HoldLimitError,
   InvalidBookingError,
@@ -9,6 +9,7 @@ import {
   SlotTakenError,
   createHold,
   createManualBooking,
+  listBookingsForDay,
   sweepExpiredHolds,
   transitionBooking,
   updateBooking,
@@ -70,6 +71,44 @@ describe("bookings service", () => {
     const rejected = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
     expect(rejected).toHaveLength(9);
     for (const r of rejected) expect(r.reason).toBeInstanceOf(SlotTakenError);
+  });
+
+  it("concurrent holds with distinct phones race on the constraint: exactly one wins", async () => {
+    const { t, court } = await setup();
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, (_, i) =>
+        createHold(t.id, holdInput(court.id, { customerPhone: `09000000${String(i).padStart(2, "0")}` }), NOW),
+      ),
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    expect(rejected).toHaveLength(9);
+    for (const r of rejected) expect(r.reason).toBeInstanceOf(SlotTakenError);
+  });
+
+  it("listBookingsForDay uses the operating day window", async () => {
+    const { t, v, court } = await setup();
+    const mk = (a: string, b: string) =>
+      insertBooking({ tenantId: t.id, courtId: court.id, period: { start: at(a), end: at(b) } });
+    const prevLate = await mk("2026-12-07T00:00", "2026-12-07T01:00"); // belongs to 12-06
+    const evening = await mk("2026-12-07T18:00", "2026-12-07T19:00");
+    const lateNight = await mk("2026-12-08T00:00", "2026-12-08T01:00"); // belongs to 12-07
+    const ids = async (d: string) => (await listBookingsForDay(t.id, v.id, d)).map((b) => b.id);
+    expect(await ids("2026-12-07")).toEqual([evening.id, lateNight.id]);
+    expect(await ids("2026-12-06")).toEqual([prevLate.id]);
+  });
+
+  it("updateBooking of only the note ignores later venue duration changes", async () => {
+    const { t, v, court } = await setup();
+    const m = await createManualBooking(t.id, "u1", {
+      courtId: court.id, start: at("2026-12-07T18:00"), durationMin: 60,
+      customerName: "B", customerPhone: "0922222222", source: "phone",
+    });
+    await db.update(venues).set({ allowedDurations: [90, 120] }).where(eq(venues.id, v.id));
+    const u = await updateBooking(t.id, m.id, { note: "ghi chú" });
+    expect(u.note).toBe("ghi chú");
+    expect(u.period).toEqual(m.period);
+    await expect(updateBooking(t.id, m.id, { durationMin: 60 })).rejects.toThrow("Độ dài không hợp lệ");
   });
 
   it("expired hold is released inline", async () => {
