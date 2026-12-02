@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
@@ -18,6 +21,7 @@ export default defineConfig({
       APP_URL: "http://app.localhost:3000",
       BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret",
       // 32 zero bytes, base64 — test-only key
+      UPLOAD_DIR: mkdtempSync(path.join(tmpdir(), "sanbong-uploads-")),
       PAYOS_CONFIG_KEY: Buffer.alloc(32, 7).toString("base64"),
     },
   },

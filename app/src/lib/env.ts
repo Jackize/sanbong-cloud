@@ -16,6 +16,7 @@ const schema = z.object({
   MAIL_FROM: z.string().default("SanBong <no-reply@localhost>"),
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
+  UPLOAD_DIR: z.string().default("./uploads"),
   VAPID_SUBJECT: z.string().default("mailto:admin@localhost"),
 });
 
