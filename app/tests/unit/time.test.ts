@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatLocalTime, localDayOfWeek, localMinuteOfDay, operatingWindow, todayOpDate,
+  addOpDays, currentOperatingDate, formatLocalDay, formatLocalTime, localDayOfWeek, localMinuteOfDay, operatingWindow, todayOpDate,
 } from "@/lib/time";
-import { normalizeVnPhone } from "@/lib/phone";
+import { maskPhone, normalizeVnPhone } from "@/lib/phone";
 import { formatVnd } from "@/lib/money";
 import type { OpeningHours } from "@/server/db/schema";
 
@@ -36,10 +36,29 @@ describe("phone", () => {
     expect(normalizeVnPhone("84912345678")).toBe("0912345678");
     expect(normalizeVnPhone("12345")).toBeNull();
   });
+  it("masks", () => {
+    expect(maskPhone("0912345678")).toBe("09******78");
+  });
 });
 
 describe("money", () => {
   it("formats VND", () => {
     expect(formatVnd(400000)).toBe("400.000 ₫");
+  });
+});
+
+describe("operating date", () => {
+  it("adds days across month ends", () => {
+    expect(addOpDays("2026-12-30", 3)).toBe("2027-01-02");
+  });
+  it("formats a day label", () => {
+    expect(formatLocalDay(new Date("2026-12-03T12:00:00+07:00"))).toBe("T5 03/12/2026");
+  });
+  it("is today during opening hours and yesterday after midnight on a cross-midnight day", () => {
+    // 2026-12-05 is a Saturday (6): 06:00-01:00 next day
+    expect(currentOperatingDate(hours, new Date("2026-12-05T10:00:00+07:00"))).toBe("2026-12-05");
+    expect(currentOperatingDate(hours, new Date("2026-12-06T00:30:00+07:00"))).toBe("2026-12-05");
+    // closed in the early morning: falls back to today
+    expect(currentOperatingDate(hours, new Date("2026-12-03T03:00:00+07:00"))).toBe("2026-12-03");
   });
 });

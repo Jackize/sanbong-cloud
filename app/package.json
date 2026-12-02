@@ -8,10 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:e2e": "echo \"no e2e tests yet\"",
+    "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "create-superadmin": "tsx --env-file=.env --tsconfig tsconfig.json scripts/create-superadmin.ts",
-    "db:migrate": "tsx --env-file=.env src/server/db/migrate.ts"
+    "db:migrate": "tsx --env-file=.env src/server/db/migrate.ts",
+    "seed:demo": "tsx --env-file=.env --tsconfig tsconfig.json scripts/seed-demo.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -23,6 +24,7 @@
     "lucide-react": "^1.86.0",
     "next": "15.5.29",
     "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "shadcn": "^4.23.1",
@@ -32,9 +34,11 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^22.20.7",
     "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "drizzle-kit": "^0.31.11",

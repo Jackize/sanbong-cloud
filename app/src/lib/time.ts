@@ -54,3 +54,32 @@ export function operatingWindow(
     end: new Date(base.getTime() + close * 60_000),
   };
 }
+
+/** `date` shifted by `n` calendar days. */
+export function addOpDays(date: OpDate, n: number): OpDate {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The operating day a customer is "in" right now: the day whose operating window
+ * contains `now` (yesterday's for a cross-midnight venue after midnight), else today.
+ */
+export function currentOperatingDate(hours: OpeningHours, now: Date = new Date()): OpDate {
+  const today = todayOpDate(now);
+  for (const d of [today, addOpDays(today, -1)]) {
+    const w = operatingWindow(hours, d);
+    if (w && now >= w.start && now < w.end) return d;
+  }
+  return today;
+}
+
+const WEEKDAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+
+/** "T4 03/12/2026" in +07:00. */
+export function formatLocalDay(d: Date, withYear = true): string {
+  const s = shifted(d).toISOString();
+  const dm = `${s.slice(8, 10)}/${s.slice(5, 7)}`;
+  return `${WEEKDAYS[localDayOfWeek(d)]} ${dm}${withYear ? `/${s.slice(0, 4)}` : ""}`;
+}
