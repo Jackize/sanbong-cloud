@@ -17,6 +17,8 @@ export default defineConfig({
       ROOT_DOMAIN: "localhost:3000",
       APP_URL: "http://app.localhost:3000",
       BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret",
+      // 32 zero bytes, base64 — test-only key
+      PAYOS_CONFIG_KEY: Buffer.alloc(32, 7).toString("base64"),
     },
   },
 });
