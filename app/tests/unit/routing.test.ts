@@ -14,6 +14,11 @@ describe("routeRequest", () => {
     expect(routeRequest(app, "/admin.json", root)).toEqual(next);
     expect(routeRequest(app, "/login", root)).toEqual(next);
   });
+  it("/admin is served on the app host only; tenant hosts rewrite it into their own site tree", () => {
+    expect(routeRequest(app, "/admin", root)).toEqual(next);
+    expect(routeRequest(app, "/admin/new", root)).toEqual(next);
+    expect(routeRequest(tenant, "/admin", root)).toEqual({ action: "rewrite", path: "/site/sanabc/admin" });
+  });
   it("tenant host: rewrites everything except api/_next/uploads/whitelisted assets", () => {
     expect(routeRequest(tenant, "/", root)).toEqual({ action: "rewrite", path: "/site/sanabc/" });
     expect(routeRequest(tenant, "/book", root)).toEqual({ action: "rewrite", path: "/site/sanabc/book" });

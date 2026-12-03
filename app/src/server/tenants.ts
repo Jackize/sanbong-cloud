@@ -90,6 +90,13 @@ export async function setTenantStatus(id: string, status: Tenant["status"]): Pro
   await db.update(tenants).set({ status }).where(eq(tenants.id, id));
 }
 
+export async function setTenantPlan(
+  id: string,
+  input: { plan: string; planExpiresAt: Date | null },
+): Promise<void> {
+  await db.update(tenants).set({ plan: input.plan, planExpiresAt: input.planExpiresAt }).where(eq(tenants.id, id));
+}
+
 export async function getTenantBySlug(slug: string): Promise<Tenant | null> {
   const [row] = await db.select().from(tenants).where(eq(tenants.slug, slug)).limit(1);
   return row ?? null;
