@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { z } from "zod";
 import {
   HoldLimitError,
@@ -8,6 +9,7 @@ import {
 } from "@/server/bookings";
 import { startOnlineBooking } from "@/server/payments/service";
 import { getSiteTenant } from "@/server/site";
+import { clientIp, createRateLimiter } from "@/server/rate-limit";
 
 export type BookSlotResult = { ok: true; token: string } | { ok: false; error: string };
 
@@ -20,10 +22,17 @@ const input = z.object({
   phone: z.string(),
 });
 
+// Each attempt can create a HOLD and a payOS link: at most 5 attempts per IP per 10 minutes.
+const holdLimiter = createRateLimiter({ limit: 5, windowMs: 10 * 60_000 });
+
 export async function bookSlot(formData: FormData): Promise<BookSlotResult> {
   const parsed = input.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { ok: false, error: "Thông tin đặt sân không hợp lệ" };
   const v = parsed.data;
+
+  if (!holdLimiter.hit(clientIp(await headers()))) {
+    return { ok: false, error: "Bạn đã thử đặt quá nhiều lần. Vui lòng đợi khoảng 10 phút rồi thử lại, hoặc gọi chủ sân." };
+  }
 
   const tenant = await getSiteTenant(v.slug);
   if (!tenant || tenant.status === "suspended") {

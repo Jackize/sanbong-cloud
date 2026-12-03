@@ -12,6 +12,9 @@ export type OwnerEvent = {
 
 type Message = { title: string; body: string; url: string; opDate: string };
 
+/** Upper bound for each outbound push / email request. */
+const SEND_TIMEOUT_MS = 5000;
+
 let vapidReady = false;
 function ensureVapid(): boolean {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return false;
@@ -58,6 +61,7 @@ async function sendPush(tenantId: string, msg: Message) {
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           payload,
+          { timeout: SEND_TIMEOUT_MS },
         );
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode;
@@ -91,6 +95,7 @@ async function sendEmail(tenantId: string, msg: Message, detail: string) {
       subject: msg.title,
       text: `${msg.title}\n\n${detail}\n\nXem lịch: ${link}\n`,
     }),
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
   });
   if (!res.ok) console.error("[notify] email failed", res.status);
 }

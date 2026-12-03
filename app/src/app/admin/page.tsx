@@ -1,12 +1,15 @@
 import Link from "next/link";
 import { listTenantsWithMonthlyCounts } from "@/server/tenants";
 import { env } from "@/lib/env";
+import { requireUser } from "@/server/session";
 import { StatusButton } from "./status-button";
 
 const STATUS_LABEL = { trial: "Dùng thử", active: "Đang hoạt động", suspended: "Tạm khóa" } as const;
 const dateFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short" });
 
 export default async function AdminPage() {
+  // The layout also checks, but layouts can be skipped in partial renders: every page checks itself.
+  await requireUser(["superadmin"]);
   const now = new Date();
   const month = new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 7);
   const tenants = await listTenantsWithMonthlyCounts(month);

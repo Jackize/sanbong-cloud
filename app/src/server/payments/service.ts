@@ -220,11 +220,12 @@ export async function handlePayosWebhook(
   });
 
   if (result.outcome) {
-    try {
-      await notifyOwner(tenantId, { type: result.outcome.type, bookingId: result.outcome.bookingId });
-    } catch (err) {
-      console.error("notifyOwner failed", err);
-    }
+    // Fire-and-forget after commit: notification latency must never hold the webhook response
+    // (single long-lived Node process, so the promise keeps running after we answer payOS).
+    const { type, bookingId } = result.outcome;
+    void Promise.resolve()
+      .then(() => notifyOwner(tenantId, { type, bookingId }))
+      .catch((err) => console.error("notifyOwner failed", err));
   }
   return result.handled ? "ok" : "ignored";
 }

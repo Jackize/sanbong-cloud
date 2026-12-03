@@ -93,6 +93,22 @@ describe("notifyOwner", () => {
     expect(init.headers.Authorization).toBe("Bearer re_test");
   });
 
+  it("bounds push and email with a 5 second timeout", async () => {
+    const { a, booking } = await setup();
+    await notifyOwner(a.id, { type: "booking_confirmed", bookingId: booking.id });
+    for (const call of sendNotification.mock.calls) expect(call[2]).toMatchObject({ timeout: 5000 });
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("resolves when the email request is aborted by its timeout", async () => {
+    const { a, booking } = await setup();
+    fetchMock.mockRejectedValue(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+    await expect(
+      notifyOwner(a.id, { type: "booking_confirmed", bookingId: booking.id }),
+    ).resolves.toBeUndefined();
+  });
+
   it("deletes subscriptions that answer 410 or 404", async () => {
     const { a, booking } = await setup();
     sendNotification.mockImplementation(async (s: { endpoint: string }) => {

@@ -15,6 +15,7 @@ export default async function SettingsLayout({ children }: { children: ReactNode
           { href: "/settings/staff", label: "Nhân viên" },
         ]
       : []),
+    { href: "/settings/password", label: "Mật khẩu" },
   ];
   return (
     <div className="space-y-4">

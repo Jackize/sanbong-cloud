@@ -145,6 +145,19 @@ describe("handlePayosWebhook", () => {
     expect(notifySpy).toHaveBeenCalledWith(ctx.tenant.id, { type: "booking_confirmed", bookingId: b.id });
   });
 
+  it("answers without waiting for owner notifications", async () => {
+    const ctx = await setup();
+    const { b, p } = await start(ctx);
+    notifySpy.mockReturnValue(new Promise<void>(() => {})); // never settles
+    const result = await Promise.race([
+      handlePayosWebhook(ctx.tenant.id, hook(p.orderCode, p.amount)),
+      new Promise((r) => setTimeout(() => r("timed out"), 2000)),
+    ]);
+    expect(result).toBe("ok");
+    expect((await bookingRow(b.id)).status).toBe("CONFIRMED");
+    expect(notifySpy).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores a duplicate webhook", async () => {
     const ctx = await setup();
     const { p } = await start(ctx);

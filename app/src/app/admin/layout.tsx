@@ -14,6 +14,12 @@ export default async function AdminLayout({ children }: { children: ReactNode })
           <Link href="/admin" className="min-w-0 flex-1 truncate text-base font-semibold">
             SanBong · Quản trị
           </Link>
+          <Link
+            href="/admin/password"
+            className="flex h-10 items-center rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
+          >
+            Đổi mật khẩu
+          </Link>
           <SignOutButton />
         </div>
       </header>

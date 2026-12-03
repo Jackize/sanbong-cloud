@@ -9,6 +9,8 @@ const TEST_DB_URL =
   "postgres://postgres:postgres@localhost:5432/sanbong_test";
 
 export default defineConfig({
+  // tsconfig keeps jsx "preserve" for Next; tests that import pages need it compiled.
+  oxc: { jsx: { runtime: "automatic" } },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   test: {
     environment: "node",
