@@ -18,6 +18,9 @@ type Details = {
 const btn =
   "flex min-h-12 w-full items-center justify-center rounded-lg px-4 font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 
+/** How long the page keeps polling after the hold expired (late transfers can still confirm). */
+const LATE_WATCH_MS = 10 * 60_000;
+
 function fmt(ms: number) {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
@@ -44,10 +47,16 @@ export function BookingStatus({
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
 
-  const holding = state.status === "HOLD";
+  // Keep watching after the hold expires (until 10 minutes past the expiry or past opening this page,
+  // whichever is later): a late bank transfer still confirms the booking via the webhook, and the
+  // customer must see that instead of re-booking and paying twice.
+  const [mountedAt] = useState(() => Date.now());
+  const expiredAt = state.holdExpiresAt ? new Date(state.holdExpiresAt).getTime() : mountedAt;
+  const watching =
+    state.status === "HOLD" || (state.status === "EXPIRED" && now < Math.max(expiredAt, mountedAt) + LATE_WATCH_MS);
 
   useEffect(() => {
-    if (!holding) return;
+    if (!watching) return;
     let stop = false;
     const poll = async () => {
       try {
@@ -66,11 +75,11 @@ export function BookingStatus({
       clearInterval(poller);
       clearInterval(clock);
     };
-  }, [holding, token]);
+  }, [watching, token]);
 
   const remaining = state.holdExpiresAt ? new Date(state.holdExpiresAt).getTime() - now : 0;
   // The countdown hit zero: treat as expired right away; the next poll confirms it.
-  const status = holding && remaining <= 0 ? "EXPIRED" : state.status;
+  const status = state.status === "HOLD" && remaining <= 0 ? "EXPIRED" : state.status;
 
   const summary = (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-xl border border-border bg-card p-4 text-sm">
@@ -101,6 +110,12 @@ export function BookingStatus({
       window.prompt("Sao chép link:", window.location.href);
     }
   }
+
+  const callOwner = callPhone ? (
+    <a href={`tel:${callPhone}`} className={`${btn} border border-border bg-card`}>
+      Gọi chủ sân: {callPhone}
+    </a>
+  ) : null;
 
   if (status === "HOLD") {
     return (
@@ -155,11 +170,7 @@ export function BookingStatus({
       <main className="flex flex-col gap-4">
         <h1 className="text-xl font-semibold">Đã nhận tiền, chủ sân sẽ liên hệ bạn</h1>
         {summary}
-        {callPhone ? (
-          <a href={`tel:${callPhone}`} className={`${btn} border border-border bg-card`}>
-            Gọi chủ sân: {callPhone}
-          </a>
-        ) : null}
+        {callOwner}
       </main>
     );
   }
@@ -168,10 +179,50 @@ export function BookingStatus({
     return (
       <main className="flex flex-col gap-4">
         <h1 className="text-xl font-semibold">Hết thời gian giữ chỗ</h1>
-        <p className="text-sm text-muted-foreground">Giờ này đã được nhả ra, bạn có thể đặt lại.</p>
-        <a href={`/${venueId}`} className={`${btn} bg-primary text-primary-foreground`}>
-          Đặt lại
+        <div className="rounded-xl border border-primary/40 bg-card p-4 text-sm">
+          <p className="font-semibold text-foreground">Bạn đã chuyển khoản tiền cọc? Đừng đặt lại.</p>
+          <p className="mt-1 text-muted-foreground">
+            Tiền về muộn vẫn được ghi nhận: trang này sẽ tự cập nhật khi nhận được tiền. Nếu chưa thấy cập nhật,
+            hãy gọi chủ sân để được xác nhận.
+          </p>
+        </div>
+        {callOwner}
+        {watching ? (
+          <p className="text-center text-sm text-muted-foreground" aria-live="polite">
+            Đang kiểm tra thanh toán…
+          </p>
+        ) : null}
+        {summary}
+        <p className="text-sm text-muted-foreground">
+          Chưa chuyển khoản?{" "}
+          <a href={`/${venueId}`} className="font-medium text-primary underline underline-offset-4">
+            Chọn giờ và đặt lại
+          </a>
+        </p>
+      </main>
+    );
+  }
+
+  if (status === "COMPLETED") {
+    return (
+      <main className="flex flex-col gap-4">
+        <h1 className="text-xl font-semibold">Đơn đã hoàn thành</h1>
+        <p className="text-sm text-muted-foreground">Cảm ơn bạn đã đặt sân. Hẹn gặp lại!</p>
+        {summary}
+        <a href={`/${venueId}`} className={`${btn} border border-border bg-card`}>
+          Đặt sân lần nữa
         </a>
+      </main>
+    );
+  }
+
+  if (status === "NO_SHOW") {
+    return (
+      <main className="flex flex-col gap-4">
+        <h1 className="text-xl font-semibold">Đơn được ghi nhận là không đến</h1>
+        <p className="text-sm text-muted-foreground">Nếu có nhầm lẫn, vui lòng liên hệ chủ sân.</p>
+        {summary}
+        {callOwner}
       </main>
     );
   }
@@ -180,6 +231,7 @@ export function BookingStatus({
     <main className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">Đơn đã hủy</h1>
       {summary}
+      {callOwner}
       <a href={`/${venueId}`} className={`${btn} border border-border bg-card`}>
         Đặt sân khác
       </a>
