@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import {
   bookings,
@@ -13,7 +13,7 @@ import {
   type Venue,
 } from "@/server/db/schema";
 import { normalizeVnPhone } from "@/lib/phone";
-import { operatingWindow, todayOpDate, type OpDate } from "@/lib/time";
+import { addOpDays, operatingWindow, todayOpDate, type OpDate } from "@/lib/time";
 import { computeDeposit, quotePrice } from "@/server/pricing";
 
 export class SlotTakenError extends Error {
@@ -396,6 +396,48 @@ export async function listBookingsForDay(
     )
     .orderBy(asc(sql`lower(${bookings.period})`));
   return rows.map((r) => ({ ...r.booking, court: r.court }));
+}
+
+/**
+ * Active bookings (HOLD / CONFIRMED / NEEDS_ATTENTION) of an operating day that the day calendar cannot
+ * show: outside the venue's current window (hours changed, or the day is now closed) or on an inactive court.
+ * The day covers its calendar date plus its window; bookings inside the previous day's window belong there.
+ */
+export async function listOffWindowBookings(
+  tenantId: string,
+  venueId: string,
+  date: OpDate,
+): Promise<BookingWithCourt[]> {
+  const [venue] = await db
+    .select()
+    .from(venues)
+    .where(and(eq(venues.id, venueId), eq(venues.tenantId, tenantId)));
+  if (!venue) return [];
+  const win = operatingWindow(venue.openingHours, date);
+  const prev = operatingWindow(venue.openingHours, addOpDays(date, -1));
+  const calStart = new Date(`${date}T00:00:00+07:00`);
+  const calEnd = new Date(calStart.getTime() + 24 * 3600_000);
+  const from = win && win.start < calStart ? win.start : calStart;
+  const to = win && win.end > calEnd ? win.end : calEnd;
+  const rows = await db
+    .select({ booking: bookings, court: courts })
+    .from(bookings)
+    .innerJoin(courts, eq(courts.id, bookings.courtId))
+    .where(
+      and(
+        eq(bookings.tenantId, tenantId),
+        eq(courts.venueId, venueId),
+        inArray(bookings.status, ["HOLD", "CONFIRMED", "NEEDS_ATTENTION"]),
+        sql`${bookings.period} && ${rangeOf(from, to)}::tstzrange`,
+      ),
+    )
+    .orderBy(asc(sql`lower(${bookings.period})`));
+  const within = (w: { start: Date; end: Date } | null, p: { start: Date; end: Date }) =>
+    !!w && p.start >= w.start && p.end <= w.end;
+  return rows
+    .filter(({ booking: b }) => !within(prev, b.period) || within(win, b.period))
+    .filter(({ booking: b, court }) => !court.active || !within(win, b.period))
+    .map((r) => ({ ...r.booking, court: r.court }));
 }
 
 export async function getBookingByToken(

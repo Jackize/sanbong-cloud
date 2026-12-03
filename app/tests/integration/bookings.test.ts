@@ -10,6 +10,7 @@ import {
   createHold,
   createManualBooking,
   listBookingsForDay,
+  listOffWindowBookings,
   sweepExpiredHolds,
   transitionBooking,
   updateBooking,
@@ -60,6 +61,36 @@ describe("bookings service", () => {
     expect(h.totalPrice).toBe(300000);
     expect(h.depositAmount).toBe(computeDeposit(300000, dep));
     expect(h.lookupToken).toMatch(/^[A-Za-z0-9_-]{32}$/);
+  });
+
+  it("listOffWindowBookings finds active bookings outside the current window or on inactive courts", async () => {
+    const { t, v, court } = await setup(); // open 06:00–01:00 every day
+    const off = await makeCourt(t.id, v.id, { name: "Sân tắt", active: false });
+    const mk = (a: string, b: string, over: Record<string, unknown> = {}) =>
+      insertBooking({ tenantId: t.id, courtId: court.id, period: { start: at(a), end: at(b) }, ...over });
+    const early = await mk("2026-12-07T04:00", "2026-12-07T05:00"); // before opening
+    const straddle = await mk("2026-12-07T05:30", "2026-12-07T06:30"); // partly outside
+    const inside = await mk("2026-12-07T18:00", "2026-12-07T19:00");
+    const onOff = await mk("2026-12-07T19:00", "2026-12-07T20:00", { courtId: off.id, status: "HOLD", holdExpiresAt: at("2026-12-07T19:10") });
+    const attention = await mk("2026-12-07T03:00", "2026-12-07T04:00", { status: "NEEDS_ATTENTION", source: "online" });
+    await mk("2026-12-07T02:00", "2026-12-07T03:00", { status: "CANCELLED" });
+    await mk("2026-12-07T02:00", "2026-12-07T03:00", { status: "EXPIRED" });
+    await mk("2026-12-07T00:00", "2026-12-07T01:00"); // inside 12-06's window: shown on 12-06
+    const otherVenue = await makeVenue(t.id);
+    const otherCourt = await makeCourt(t.id, otherVenue.id);
+    await insertBooking({ tenantId: t.id, courtId: otherCourt.id, period: { start: at("2026-12-07T04:00"), end: at("2026-12-07T05:00") } });
+
+    const ids = async (d: string, venueId = v.id, tenantId = t.id) =>
+      (await listOffWindowBookings(tenantId, venueId, d)).map((b) => b.id);
+    expect(await ids("2026-12-07")).toEqual([attention.id, early.id, straddle.id, onOff.id]);
+    expect(await ids("2026-12-07")).not.toContain(inside.id);
+
+    // Closed day: every active booking of that calendar day is listed.
+    await db.update(venues).set({ openingHours: { ...v.openingHours, "1": null } }).where(eq(venues.id, v.id));
+    expect(await ids("2026-12-07")).toEqual([attention.id, early.id, straddle.id, inside.id, onOff.id]);
+
+    const other = await makeTenant();
+    expect(await ids("2026-12-07", v.id, other.id)).toEqual([]);
   });
 
   it("concurrent holds on same slot: exactly one wins", async () => {

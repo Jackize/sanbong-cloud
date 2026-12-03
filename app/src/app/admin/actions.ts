@@ -55,6 +55,7 @@ export async function createTenantAction(fd: FormData): Promise<CreateTenantResu
 }
 
 const idSchema = z.string().uuid();
+const TENANT_NOT_FOUND: ActionResult = { ok: false, error: "Không tìm thấy chủ sân" };
 const statusSchema = z.enum(["trial", "active", "suspended"]);
 
 export async function setTenantStatusAction(tenantId: string, status: string): Promise<ActionResult> {
@@ -63,18 +64,22 @@ export async function setTenantStatusAction(tenantId: string, status: string): P
   const st = statusSchema.safeParse(status);
   if (!id.success || !st.success) return INVALID_INPUT;
   try {
-    await setTenantStatus(id.data, st.data);
-    return { ok: true };
+    return (await setTenantStatus(id.data, st.data)) ? { ok: true } : TENANT_NOT_FOUND;
   } catch (e) {
     return failure(e);
   }
 }
 
-/** `planExpiresAt`: null, or YYYY-MM-DD (end of that day, +07:00) or a full ISO datetime. */
+/**
+ * `planExpiresAt`: null/"" (no expiry) or a real calendar date YYYY-MM-DD, meaning the end of that day in +07:00.
+ * Anything else (rolled-over dates like 2027-02-31, "2027", datetimes) is undefined = invalid.
+ */
 function parseExpiry(v: string | null): Date | null | undefined {
   if (v === null || v === "") return null;
-  const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T23:59:59+07:00`) : new Date(v);
-  return Number.isNaN(d.getTime()) ? undefined : d;
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return undefined;
+  const day = new Date(`${v}T00:00:00Z`);
+  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== v) return undefined;
+  return new Date(`${v}T23:59:59+07:00`);
 }
 
 export async function updatePlanAction(
@@ -87,8 +92,7 @@ export async function updatePlanAction(
   const expires = parseExpiry(input?.planExpiresAt ?? null);
   if (!id.success || !plan.success || expires === undefined) return INVALID_INPUT;
   try {
-    await setTenantPlan(id.data, { plan: plan.data, planExpiresAt: expires });
-    return { ok: true };
+    return (await setTenantPlan(id.data, { plan: plan.data, planExpiresAt: expires })) ? { ok: true } : TENANT_NOT_FOUND;
   } catch (e) {
     return failure(e);
   }

@@ -3,9 +3,12 @@ import { listTenantsWithMonthlyCounts } from "@/server/tenants";
 import { env } from "@/lib/env";
 import { requireUser } from "@/server/session";
 import { StatusButton } from "./status-button";
+import { PlanForm } from "./plan-form";
 
 const STATUS_LABEL = { trial: "Dùng thử", active: "Đang hoạt động", suspended: "Tạm khóa" } as const;
 const dateFmt = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short" });
+/** YYYY-MM-DD of an instant in +07:00, for a date input. */
+const localIsoDate = (d: Date) => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 
 export default async function AdminPage() {
   // The layout also checks, but layouts can be skipped in partial renders: every page checks itself.
@@ -67,7 +70,14 @@ export default async function AdminPage() {
                   <td className="p-3">{STATUS_LABEL[t.status]}</td>
                   <td className="p-3 text-right tabular-nums">{t.bookingCount}</td>
                   <td className="p-3 text-right">
-                    <StatusButton tenantId={t.id} suspended={t.status === "suspended"} />
+                    <div className="flex flex-col items-end gap-2">
+                      <StatusButton tenantId={t.id} suspended={t.status === "suspended"} />
+                      <PlanForm
+                        tenantId={t.id}
+                        plan={t.plan}
+                        expires={t.planExpiresAt ? localIsoDate(t.planExpiresAt) : null}
+                      />
+                    </div>
                   </td>
                 </tr>
               );

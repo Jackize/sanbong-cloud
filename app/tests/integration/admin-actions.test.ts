@@ -154,4 +154,22 @@ describe("admin actions", () => {
     expect(await updatePlanAction(tenantId, { plan: "", planExpiresAt: null })).toMatchObject({ ok: false });
     expect(await updatePlanAction(tenantId, { plan: "pro", planExpiresAt: "garbage" })).toMatchObject({ ok: false });
   });
+
+  it("rejects rolled-over or loose expiry dates and leaves the plan unchanged", async () => {
+    const tenantId = await existingTenant();
+    await as("superadmin", null);
+    for (const planExpiresAt of ["2027-02-31", "2027-13-01", "2027-00-10", "2027", "2027-1-5", "2027-01-31T10:00:00Z"]) {
+      expect(await updatePlanAction(tenantId, { plan: "pro", planExpiresAt })).toMatchObject({ ok: false });
+    }
+    expect(await updatePlanAction(tenantId, { plan: "pro", planExpiresAt: "2028-02-29" })).toEqual({ ok: true });
+    const t = await getTenantBySlug("sanxyz");
+    expect(t!.planExpiresAt!.toISOString()).toBe("2028-02-29T16:59:59.000Z");
+  });
+
+  it("reports an error for a tenant id that does not exist", async () => {
+    await as("superadmin", null);
+    const missing = "00000000-0000-4000-8000-000000000000";
+    expect(await setTenantStatusAction(missing, "suspended")).toMatchObject({ ok: false });
+    expect(await updatePlanAction(missing, { plan: "pro", planExpiresAt: null })).toMatchObject({ ok: false });
+  });
 });

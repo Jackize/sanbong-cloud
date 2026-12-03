@@ -79,6 +79,20 @@ export async function createStaffUser(
   );
 }
 
+/**
+ * Deletes a staff user of `tenantId`. Owners, other tenants' users and the actor themself are never removed.
+ * Sessions, credential accounts and push subscriptions go with the user (ON DELETE CASCADE).
+ * Returns false when nothing matched.
+ */
+export async function removeStaffUser(tenantId: string, actorUserId: string, staffUserId: string): Promise<boolean> {
+  if (!staffUserId || staffUserId === actorUserId) return false;
+  const rows = await db
+    .delete(user)
+    .where(and(eq(user.id, staffUserId), eq(user.tenantId, tenantId), eq(user.role, "staff")))
+    .returning({ id: user.id });
+  return rows.length > 0;
+}
+
 export async function createSuperadmin(email: string, password: string): Promise<string> {
   const hash = await hashPassword(password);
   return db.transaction((tx) =>
@@ -86,15 +100,22 @@ export async function createSuperadmin(email: string, password: string): Promise
   );
 }
 
-export async function setTenantStatus(id: string, status: Tenant["status"]): Promise<void> {
-  await db.update(tenants).set({ status }).where(eq(tenants.id, id));
+/** Returns false when no tenant has this id. */
+export async function setTenantStatus(id: string, status: Tenant["status"]): Promise<boolean> {
+  const rows = await db.update(tenants).set({ status }).where(eq(tenants.id, id)).returning({ id: tenants.id });
+  return rows.length > 0;
 }
 
 export async function setTenantPlan(
   id: string,
   input: { plan: string; planExpiresAt: Date | null },
-): Promise<void> {
-  await db.update(tenants).set({ plan: input.plan, planExpiresAt: input.planExpiresAt }).where(eq(tenants.id, id));
+): Promise<boolean> {
+  const rows = await db
+    .update(tenants)
+    .set({ plan: input.plan, planExpiresAt: input.planExpiresAt })
+    .where(eq(tenants.id, id))
+    .returning({ id: tenants.id });
+  return rows.length > 0;
 }
 
 export async function getTenantBySlug(slug: string): Promise<Tenant | null> {

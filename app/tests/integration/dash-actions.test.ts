@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/server/db/client";
-import { bookings, priceRules, tenantPaymentConfigs, user } from "@/server/db/schema";
+import { account, bookings, priceRules, pushSubscriptions, session as sessionTable, tenantPaymentConfigs, user } from "@/server/db/schema";
+import { auth } from "@/server/auth";
+import { createStaffUser, createTenantWithOwner } from "@/server/tenants";
 import { insertBooking, makeCourt, makeTenant, makeVenue } from "../helpers/factories";
 import { resetDb } from "../helpers/db";
 import type { SessionUser } from "@/server/session";
@@ -18,12 +20,12 @@ import {
   transitionBookingAction,
   updateBookingAction,
 } from "@/app/(dash)/(panel)/actions";
-import { createStaffAction, savePaymentAction } from "@/app/(dash)/(panel)/settings/actions";
+import { createStaffAction, removeStaffAction, savePaymentAction } from "@/app/(dash)/(panel)/settings/actions";
 
 let session: SessionUser;
-async function as(role: SessionUser["role"], tenantId: string | null) {
+async function as(role: SessionUser["role"], tenantId: string | null, userId = "u1") {
   const actual = await vi.importActual<typeof import("@/server/session")>("@/server/session");
-  session = { userId: "u1", tenantId, role };
+  session = { userId, tenantId, role };
   mocks.requireUser.mockImplementation(async (roles?: SessionUser["role"][]) =>
     actual.assertRole(session, roles),
   );
@@ -202,3 +204,47 @@ describe("settings actions", () => {
   });
 });
 
+
+describe("remove staff", () => {
+  async function tenantWithStaff(slug: string) {
+    const { tenantId, userId: ownerId } = await createTenantWithOwner({
+      slug, name: slug, phone: "0900000000", ownerEmail: `chu@${slug}.vn`, ownerName: "Chủ", ownerPassword: "matkhau-123",
+    });
+    const staffId = await createStaffUser(tenantId, { email: `nv@${slug}.vn`, name: "NV", password: "matkhau-123" });
+    return { tenantId, ownerId, staffId };
+  }
+  const removeForm = (userId: string) => form({ userId });
+
+  it("owner removes their own tenant's staff, with sessions, accounts and push subscriptions", async () => {
+    const a = await tenantWithStaff("sana");
+    await auth.api.signInEmail({ body: { email: "nv@sana.vn", password: "matkhau-123" } });
+    await db.insert(pushSubscriptions).values({
+      userId: a.staffId, tenantId: a.tenantId, endpoint: "https://push/nv", p256dh: "p", auth: "a",
+    });
+    await as("owner", a.tenantId, a.ownerId);
+    expect(await removeStaffAction(removeForm(a.staffId))).toEqual({ ok: true });
+    expect(await db.select().from(user).where(eq(user.id, a.staffId))).toHaveLength(0);
+    expect(await db.select().from(sessionTable).where(eq(sessionTable.userId, a.staffId))).toHaveLength(0);
+    expect(await db.select().from(account).where(eq(account.userId, a.staffId))).toHaveLength(0);
+    expect(await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, a.staffId))).toHaveLength(0);
+    await expect(auth.api.signInEmail({ body: { email: "nv@sana.vn", password: "matkhau-123" } })).rejects.toThrow();
+  });
+
+  it("refuses another tenant's staff, an owner, self and a bogus id", async () => {
+    const a = await tenantWithStaff("sana");
+    const b = await tenantWithStaff("sanb");
+    await as("owner", a.tenantId, a.ownerId);
+    for (const id of [b.staffId, b.ownerId, a.ownerId, "khong-ton-tai", ""]) {
+      expect(await removeStaffAction(removeForm(id))).toMatchObject({ ok: false });
+    }
+    expect(await db.select().from(user)).toHaveLength(4);
+  });
+
+  it("staff cannot remove staff", async () => {
+    const a = await tenantWithStaff("sana");
+    const other = await createStaffUser(a.tenantId, { email: "nv2@sana.vn", name: "NV2", password: "matkhau-123" });
+    await as("staff", a.tenantId, a.staffId);
+    await expect(removeStaffAction(removeForm(other))).rejects.toThrow();
+    expect(await db.select().from(user).where(eq(user.id, other))).toHaveLength(1);
+  });
+});

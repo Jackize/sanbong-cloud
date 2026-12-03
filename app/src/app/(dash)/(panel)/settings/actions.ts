@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { requireUser } from "@/server/session";
 import { savePaymentConfig } from "@/server/payments/service";
-import { createStaffUser } from "@/server/tenants";
+import { createStaffUser, removeStaffUser } from "@/server/tenants";
 import {
   replacePriceRules,
   updateBranding,
@@ -156,6 +156,17 @@ export async function createStaffAction(fd: FormData): Promise<ActionResult> {
     return { ok: true };
   } catch (e) {
     if (pgCode(e) === "23505") return { ok: false, error: "Email đã được sử dụng" };
+    return failure(e);
+  }
+}
+
+export async function removeStaffAction(fd: FormData): Promise<ActionResult> {
+  const s = await requireUser(["owner"]);
+  const userId = str(fd, "userId");
+  try {
+    const removed = await removeStaffUser(s.tenantId!, s.userId, userId);
+    return removed ? { ok: true } : { ok: false, error: "Không tìm thấy nhân viên" };
+  } catch (e) {
     return failure(e);
   }
 }
