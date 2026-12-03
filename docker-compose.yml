@@ -48,9 +48,10 @@ services:
   db:
     image: postgres:16-alpine
     container_name: sanbong-db
+    # POSTGRES_PASSWORD lives in db.env (never in the root .env that `api` reads)
+    env_file: db.env
     environment:
       POSTGRES_USER: sanbong
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: sanbong
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -69,11 +70,11 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    env_file: db.env
     environment:
       POSTGRES_HOST: db
       POSTGRES_DB: sanbong
       POSTGRES_USER: sanbong
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       SCHEDULE: "@daily"
       BACKUP_KEEP_DAYS: 7
       BACKUP_KEEP_WEEKS: 4
@@ -93,9 +94,7 @@ services:
         condition: service_healthy
     env_file: app/.env
     environment:
-      # Wins over env_file: always the compose db service, never localhost.
-      # POSTGRES_PASSWORD must be URL-safe (letters/digits) to sit inside this URL.
-      DATABASE_URL: postgres://sanbong:${POSTGRES_PASSWORD}@db:5432/sanbong
+      # DATABASE_URL (host db) comes from app/.env.
       UPLOAD_DIR: /data/uploads
     volumes:
       - ./uploads:/data/uploads

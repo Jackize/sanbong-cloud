@@ -11,3 +11,4 @@ app/.env
 # SanBong app deploy data
 backups/
 uploads/
+db.env

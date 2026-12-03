@@ -3,6 +3,11 @@
 # Then: curl -H "Host: demo.localhost" http://localhost:3200/
 services:
   db:
+    env_file: !reset []
+    environment:
+      POSTGRES_PASSWORD: localpass
+  db-backup:
+    env_file: !reset []
     environment:
       POSTGRES_PASSWORD: localpass
   app:

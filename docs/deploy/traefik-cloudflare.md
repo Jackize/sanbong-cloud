@@ -48,14 +48,20 @@ là Full (strict).
 
 ## 4. Biến môi trường
 
+Không ghi đè `.env` gốc: file đó đang chứa cấu hình của service `api` (form liên hệ: `RESEND_API_KEY`, `MAIL_TO`, ...)
+và không được chứa mật khẩu database. Mật khẩu Postgres đặt trong file riêng `db.env`, chỉ `db` và `db-backup` đọc.
+
 ```
-cp .env.example .env            # đặt POSTGRES_PASSWORD (chỉ chữ và số)
-cp app/.env.example app/.env    # xem khối "Production" cuối file
+cp -n app/.env.example app/.env      # -n: không ghi đè nếu đã có
+cp -n db.env.example db.env
+chmod 600 app/.env db.env
 ```
 
-Trong `app/.env` tối thiểu: `ROOT_DOMAIN=sanbong.cloud`, `APP_URL=https://app.sanbong.cloud`,
-`BETTER_AUTH_SECRET`, `PAYOS_CONFIG_KEY` (`openssl rand -base64 32`). `DATABASE_URL` và `UPLOAD_DIR` do
-`docker-compose.yml` đặt (host `db`, `/data/uploads`). Resend và VAPID là tùy chọn.
+Sửa `db.env`: đặt `POSTGRES_PASSWORD` (chỉ chữ và số). Sửa `app/.env` (xem khối "Production" cuối file mẫu):
+`DATABASE_URL=postgres://sanbong:<POSTGRES_PASSWORD>@db:5432/sanbong`, `ROOT_DOMAIN=sanbong.cloud`,
+`APP_URL=https://app.sanbong.cloud`, `BETTER_AUTH_SECRET` và `PAYOS_CONFIG_KEY` (`openssl rand -base64 32`).
+`UPLOAD_DIR` do `docker-compose.yml` đặt (`/data/uploads`). Resend và VAPID là tùy chọn.
+Lưu ý: `POSTGRES_PASSWORD` chỉ được đặt khi tạo volume `pgdata` lần đầu; đổi sau đó phải đổi bằng `ALTER USER`.
 
 Thư mục dữ liệu trên host (container app chạy bằng user không phải root, uid 1001):
 
@@ -86,16 +92,18 @@ docker compose exec app node scripts/create-superadmin.js <email> <password>
 ## 7. Sao lưu và khôi phục
 
 `db-backup` chạy mỗi ngày (`@daily`), lưu vào `./backups`, giữ 7 ngày, 4 tuần, 6 tháng.
-Khôi phục từ một bản sao lưu:
+Bản sao lưu là SQL thuần nén gzip, không có lệnh xóa bảng cũ, nên phải khôi phục vào database trống.
 
 ```
-docker compose stop app
-gunzip -c backups/daily/sanbong-<ngày>.sql.gz | \
-  docker compose exec -T db psql -U sanbong -d sanbong
-docker compose start app
+docker compose stop app db-backup
+docker compose exec db psql -U sanbong -d postgres -c 'DROP DATABASE sanbong' -c 'CREATE DATABASE sanbong'
+gunzip -c backups/daily/sanbong-<ngày>.sql.gz | docker compose exec -T db psql -U sanbong -d sanbong
+docker compose start app db-backup
 ```
 
-Để khôi phục vào cơ sở dữ liệu sạch, xóa và tạo lại trước:
-`docker compose exec db psql -U sanbong -d postgres -c 'DROP DATABASE sanbong' -c 'CREATE DATABASE sanbong'`
-(bản sao lưu của image này đã chứa lệnh tạo schema; migration sẽ không chạy lại vì bảng `drizzle` được khôi phục cùng).
+Không được có kết nối nào khác tới database `sanbong` khi chạy `DROP DATABASE` (nếu không sẽ báo lỗi
+"being accessed by other users"): vì vậy dừng `app` và `db-backup` trước, và không mở `psql` nào khác.
+Nếu image backup dùng pg_dump mới hơn Postgres 16, psql có thể báo một lỗi vô hại
+`unrecognized configuration parameter "transaction_timeout"`; dữ liệu vẫn được khôi phục đầy đủ.
+Bảng `drizzle` được khôi phục cùng dữ liệu nên migration không chạy lại khi `app` khởi động.
 Ảnh tải lên nằm ở `./uploads`, cần sao lưu riêng.
