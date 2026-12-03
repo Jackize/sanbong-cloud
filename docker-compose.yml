@@ -55,8 +55,9 @@ services:
       POSTGRES_DB: sanbong
     volumes:
       - pgdata:/var/lib/postgresql/data
+    # Only app and db-backup reach the database; web/api (internet-facing) stay on `internal`.
     networks:
-      - internal
+      - sanbong-db
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sanbong -d sanbong"]
       interval: 5s
@@ -65,7 +66,8 @@ services:
     restart: unless-stopped
 
   db-backup:
-    image: prodrigestivill/postgres-backup-local
+    # Tag pinned to the server's major version so pg_dump matches Postgres 16.
+    image: prodrigestivill/postgres-backup-local:16
     container_name: sanbong-db-backup
     depends_on:
       db:
@@ -83,7 +85,7 @@ services:
     volumes:
       - ./backups:/backups
     networks:
-      - internal
+      - sanbong-db
     restart: unless-stopped
 
   app:
@@ -100,7 +102,7 @@ services:
       - ./uploads:/data/uploads
     networks:
       - proxy
-      - internal
+      - sanbong-db
     labels:
       - traefik.enable=true
       - traefik.docker.network=proxy
@@ -124,6 +126,8 @@ networks:
   proxy:
     external: true
   internal:
+    driver: bridge
+  sanbong-db:
     driver: bridge
 
 volumes:

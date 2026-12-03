@@ -15,7 +15,7 @@ services:
     ports:
       - "3200:3000"
     networks: !override
-      - internal
+      - sanbong-db
     labels: !reset []
     environment:
       DATABASE_URL: postgres://sanbong:localpass@db:5432/sanbong

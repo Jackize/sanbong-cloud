@@ -80,6 +80,7 @@ docker compose logs -f app     # thấy "Migrations applied" rồi "[sweeper] st
 ```
 
 Container `app` tự chạy migration khi khởi động, và dọn các đơn giữ chỗ hết hạn mỗi 60 giây.
+Database chỉ nằm trong mạng riêng `sanbong-db` (cùng `app` và `db-backup`); `web` và `api` không truy cập được.
 
 ## 6. Tạo superadmin
 
@@ -103,7 +104,8 @@ docker compose start app db-backup
 
 Không được có kết nối nào khác tới database `sanbong` khi chạy `DROP DATABASE` (nếu không sẽ báo lỗi
 "being accessed by other users"): vì vậy dừng `app` và `db-backup` trước, và không mở `psql` nào khác.
-Nếu image backup dùng pg_dump mới hơn Postgres 16, psql có thể báo một lỗi vô hại
+Image backup được ghim tag `prodrigestivill/postgres-backup-local:16` để pg_dump cùng phiên bản với Postgres 16.
+Nếu khôi phục một bản sao lưu cũ tạo bằng pg_dump mới hơn (image không ghim tag), psql có thể báo lỗi vô hại
 `unrecognized configuration parameter "transaction_timeout"`; dữ liệu vẫn được khôi phục đầy đủ.
 Bảng `drizzle` được khôi phục cùng dữ liệu nên migration không chạy lại khi `app` khởi động.
 Ảnh tải lên nằm ở `./uploads`, cần sao lưu riêng.
