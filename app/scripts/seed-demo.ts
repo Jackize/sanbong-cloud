@@ -90,7 +90,7 @@ export async function seedDemo(): Promise<{ tenantId: string; venueId: string }>
   return { tenantId, venueId: venue.id };
 }
 
-if (process.argv[1]?.endsWith("seed-demo.ts")) {
+if (/seed-demo\.(ts|js)$/.test(process.argv[1] ?? "")) {
   seedDemo()
     .then(({ tenantId }) => console.log(`Seeded demo tenant ${tenantId}`))
     .catch((e) => {

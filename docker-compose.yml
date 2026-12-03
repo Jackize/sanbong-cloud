@@ -45,8 +45,87 @@ services:
       - internal
     restart: unless-stopped
 
+  db:
+    image: postgres:16-alpine
+    container_name: sanbong-db
+    environment:
+      POSTGRES_USER: sanbong
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: sanbong
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sanbong -d sanbong"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  db-backup:
+    image: prodrigestivill/postgres-backup-local
+    container_name: sanbong-db-backup
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: sanbong
+      POSTGRES_USER: sanbong
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      SCHEDULE: "@daily"
+      BACKUP_KEEP_DAYS: 7
+      BACKUP_KEEP_WEEKS: 4
+      BACKUP_KEEP_MONTHS: 6
+      HEALTHCHECK_PORT: 8080
+    volumes:
+      - ./backups:/backups
+    networks:
+      - internal
+    restart: unless-stopped
+
+  app:
+    build: ./app
+    container_name: sanbong-app
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: app/.env
+    environment:
+      # Wins over env_file: always the compose db service, never localhost.
+      # POSTGRES_PASSWORD must be URL-safe (letters/digits) to sit inside this URL.
+      DATABASE_URL: postgres://sanbong:${POSTGRES_PASSWORD}@db:5432/sanbong
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - ./uploads:/data/uploads
+    networks:
+      - proxy
+      - internal
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=proxy
+      - traefik.http.routers.sanbong-app.rule=Host(`app.sanbong.cloud`) || HostRegexp(`^[a-z0-9-]+\.sanbong\.cloud$$`)
+      - traefik.http.routers.sanbong-app.entrypoints=websecure
+      - traefik.http.routers.sanbong-app.tls=true
+      - traefik.http.routers.sanbong-app.tls.certresolver=cloudflare
+      - traefik.http.routers.sanbong-app.tls.domains[0].main=sanbong.cloud
+      - traefik.http.routers.sanbong-app.tls.domains[0].sans=*.sanbong.cloud
+      - traefik.http.routers.sanbong-app.service=sanbong-app
+      - traefik.http.services.sanbong-app.loadbalancer.server.port=3000
+      - traefik.http.routers.sanbong-app-http.rule=Host(`app.sanbong.cloud`) || HostRegexp(`^[a-z0-9-]+\.sanbong\.cloud$$`)
+      - traefik.http.routers.sanbong-app-http.entrypoints=web
+      - traefik.http.routers.sanbong-app-http.middlewares=sanbong-app-redirect-https
+      - traefik.http.routers.sanbong-app-http.service=sanbong-app
+      - traefik.http.middlewares.sanbong-app-redirect-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.sanbong-app-redirect-https.redirectscheme.permanent=true
+    restart: unless-stopped
+
 networks:
   proxy:
     external: true
   internal:
     driver: bridge
+
+volumes:
+  pgdata:
