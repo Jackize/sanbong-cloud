@@ -22,6 +22,9 @@ export default defineConfig({
       BETTER_AUTH_SECRET: "test-secret-test-secret-test-secret",
       // 32 zero bytes, base64 — test-only key
       UPLOAD_DIR: mkdtempSync(path.join(tmpdir(), "sanbong-uploads-")),
+      VAPID_PUBLIC_KEY: "test-public",
+      VAPID_PRIVATE_KEY: "test-private",
+      RESEND_API_KEY: "re_test",
       PAYOS_CONFIG_KEY: Buffer.alloc(32, 7).toString("base64"),
     },
   },

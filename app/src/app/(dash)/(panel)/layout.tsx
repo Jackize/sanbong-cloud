@@ -4,6 +4,8 @@ import { Settings } from "lucide-react";
 import { requireUser } from "@/server/session";
 import { getTenant } from "@/server/dashboard";
 import { SignOutButton } from "@/components/sign-out-button";
+import { PushToggle } from "@/components/push-toggle";
+import { env } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +29,9 @@ export default async function PanelLayout({ children }: { children: ReactNode })
           <SignOutButton />
         </div>
       </header>
+      <div className="mx-auto max-w-6xl px-4 pt-2 empty:hidden">
+        <PushToggle vapidPublicKey={env.VAPID_PUBLIC_KEY ?? null} />
+      </div>
       <main className="mx-auto max-w-6xl px-4 py-4">{children}</main>
     </div>
   );
