@@ -1,0 +1,25 @@
+# Local-only override (no Traefik, no external proxy network):
+#   docker compose -p sanbong-local -f docker-compose.yml -f docker-compose.local.yml up -d --build db app
+# Then: curl -H "Host: demo.localhost" http://localhost:3200/
+services:
+  db:
+    env_file: !reset []
+    environment:
+      POSTGRES_PASSWORD: localpass
+  db-backup:
+    env_file: !reset []
+    environment:
+      POSTGRES_PASSWORD: localpass
+  app:
+    env_file: !reset []
+    ports:
+      - "3200:3000"
+    networks: !override
+      - sanbong-db
+    labels: !reset []
+    environment:
+      DATABASE_URL: postgres://sanbong:localpass@db:5432/sanbong
+      ROOT_DOMAIN: localhost
+      APP_URL: http://app.localhost:3200
+      BETTER_AUTH_SECRET: local-only-secret-local-only-secret
+      PAYOS_CONFIG_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=

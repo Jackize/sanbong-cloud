@@ -46,8 +46,90 @@ services:
       - internal
     restart: unless-stopped
 
+  db:
+    image: postgres:16-alpine
+    container_name: sanbong-db
+    # POSTGRES_PASSWORD lives in db.env (never in the root .env that `api` reads)
+    env_file: db.env
+    environment:
+      POSTGRES_USER: sanbong
+      POSTGRES_DB: sanbong
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Only app and db-backup reach the database; web/api (internet-facing) stay on `internal`.
+    networks:
+      - sanbong-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sanbong -d sanbong"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  db-backup:
+    # Tag pinned to the server's major version so pg_dump matches Postgres 16.
+    image: prodrigestivill/postgres-backup-local:16
+    container_name: sanbong-db-backup
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: db.env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: sanbong
+      POSTGRES_USER: sanbong
+      SCHEDULE: "@daily"
+      BACKUP_KEEP_DAYS: 7
+      BACKUP_KEEP_WEEKS: 4
+      BACKUP_KEEP_MONTHS: 6
+      HEALTHCHECK_PORT: 8080
+    volumes:
+      - ./backups:/backups
+    networks:
+      - sanbong-db
+    restart: unless-stopped
+
+  app:
+    build: ./app
+    container_name: sanbong-app
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: app/.env
+    environment:
+      # DATABASE_URL (host db) comes from app/.env.
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - ./uploads:/data/uploads
+    networks:
+      - proxy
+      - sanbong-db
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=proxy
+      - traefik.http.routers.sanbong-app.rule=Host(`app.sanbong.cloud`) || HostRegexp(`^[a-z0-9-]+\.sanbong\.cloud$$`)
+      - traefik.http.routers.sanbong-app.entrypoints=websecure
+      - traefik.http.routers.sanbong-app.tls=true
+      - traefik.http.routers.sanbong-app.tls.certresolver=cloudflare
+      - traefik.http.routers.sanbong-app.tls.domains[0].main=sanbong.cloud
+      - traefik.http.routers.sanbong-app.tls.domains[0].sans=*.sanbong.cloud
+      - traefik.http.routers.sanbong-app.service=sanbong-app
+      - traefik.http.services.sanbong-app.loadbalancer.server.port=3000
+      - traefik.http.routers.sanbong-app-http.rule=Host(`app.sanbong.cloud`) || HostRegexp(`^[a-z0-9-]+\.sanbong\.cloud$$`)
+      - traefik.http.routers.sanbong-app-http.entrypoints=web
+      - traefik.http.routers.sanbong-app-http.middlewares=sanbong-app-redirect-https
+      - traefik.http.routers.sanbong-app-http.service=sanbong-app
+      - traefik.http.middlewares.sanbong-app-redirect-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.sanbong-app-redirect-https.redirectscheme.permanent=true
+    restart: unless-stopped
+
 networks:
   proxy:
     external: true
   internal:
     driver: bridge
+  sanbong-db:
+    driver: bridge
+
+volumes:
+  pgdata:

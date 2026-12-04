@@ -4,3 +4,11 @@ data/
 scrollcraft/builds/*/lab/
 *.log
 .DS_Store
+app/node_modules
+app/.next
+app/.env
+
+# SanBong app deploy data
+backups/
+uploads/
+db.env
